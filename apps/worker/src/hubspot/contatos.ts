@@ -9,6 +9,15 @@ type Hs = Pick<HubspotClient, "call">;
 
 export const CICLO = ["poli_prospeccao_iniciada_em", "poli_template_da_prospeccao", "poli_primeira_resposta_em", "poli_tempo_ate_resposta_horas"];
 const LOTE = 100;
+// Link antigo do chat na Poli: o Negócio aberto que ainda tem esse link recebe o novo (decisão do Felipe, 2026-12-08).
+export const LINK_POLI_ANTIGO = "https://app.poli.digital/chat/";
+
+/** Link que o Negócio aberto deve receber: quando está vazio ou ainda tem o link antigo da Poli. */
+export function linkDoNegocio(atualDoNegocio: string | null, linkDoContato: string | undefined): string | null {
+  if (!linkDoContato || atualDoNegocio === linkDoContato) return null;
+  if (!atualDoNegocio || atualDoNegocio.startsWith(LINK_POLI_ANTIGO)) return linkDoContato;
+  return null;
+}
 
 /** Propriedades de `atual` que mudaram em relação ao que já foi gravado. */
 export function diferencas(atual: Valores, anterior: Valores | null): Valores {
@@ -90,15 +99,17 @@ export async function gravarCamposContato(db: SupabaseClient, hs: Hs, max = 200)
     const sumiram = await gravar(hs, "contacts", inputs);
     contatos += inputs.length - sumiram.size;
 
-    // Negócios abertos: ciclo quando mudou; link quando o Negócio está sem link
+    // Negócios abertos: ciclo quando mudou; link quando o Negócio está sem link ou com o link antigo da Poli
     const precisa = lote.filter((c) => c.atual && !sumiram.has(c.hubspot_contact_id)
-      && (Object.keys(diferencas(ciclo(c.atual), c.negocios_anterior)).length || !c.negocios_anterior));
+      && (Object.keys(diferencas(ciclo(c.atual), c.negocios_anterior)).length || !c.negocios_anterior
+        || c.atual.link_do_chat_na_poli !== c.anterior?.link_do_chat_na_poli));
     const abertos = await negociosAbertos(hs, precisa.map((c) => c.hubspot_contact_id));
     const dealInputs = precisa.flatMap((c) => {
       const cic = diferencas(ciclo(c.atual!), c.negocios_anterior);
       const link = c.atual!.link_do_chat_na_poli;
       return (abertos.get(c.hubspot_contact_id) ?? []).flatMap((d) => {
-        const props: Valores = { ...cic, ...(!d.link && link ? { link_do_chat_na_poli: link } : {}) };
+        const novo = linkDoNegocio(d.link, link);
+        const props: Valores = { ...cic, ...(novo ? { link_do_chat_na_poli: novo } : {}) };
         return Object.keys(props).length ? [{ id: d.id, properties: props }] : [];
       });
     });

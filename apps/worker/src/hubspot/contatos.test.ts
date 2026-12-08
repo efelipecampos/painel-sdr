@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { ciclo, diferencas, gravarCamposContato } from "./contatos.js";
+import { ciclo, diferencas, gravarCamposContato, linkDoNegocio } from "./contatos.js";
 
 describe("diferencas e ciclo", () => {
   it("só o que mudou; primeira vez grava tudo", () => {
@@ -18,6 +18,18 @@ function fakeDb(pend: unknown[]) {
   };
   return { db: { schema: () => painel } as unknown as SupabaseClient, updates };
 }
+
+const NOVO = "https://painel-ttv-backend.onrender.com/vendas/operacao-sdr?contato=u";
+
+describe("linkDoNegocio", () => {
+  it("grava quando o Negócio está vazio ou com o link antigo da Poli; não mexe em outro link nem repete o mesmo", () => {
+    expect(linkDoNegocio(null, NOVO)).toBe(NOVO);
+    expect(linkDoNegocio("https://app.poli.digital/chat/u", NOVO)).toBe(NOVO);
+    expect(linkDoNegocio("https://outro.site/x", NOVO)).toBeNull();
+    expect(linkDoNegocio(NOVO, NOVO)).toBeNull();
+    expect(linkDoNegocio(null, undefined)).toBeNull();
+  });
+});
 
 describe("gravarCamposContato", () => {
   const atual = {
@@ -50,6 +62,28 @@ describe("gravarCamposContato", () => {
       { id: "11", properties: { poli_primeira_resposta_em: "9" } },
     ]);
     expect(updates[0]).toMatchObject({ sujo: false, valores: atual, negocios_valores: { poli_template_da_prospeccao: "abertura", poli_primeira_resposta_em: "9" } });
+  });
+
+  it("só o link mudou: troca no contato e nos negócios abertos com o link antigo da Poli", async () => {
+    const novo = { ...atual, link_do_chat_na_poli: NOVO };
+    const cic = { poli_template_da_prospeccao: "abertura", poli_primeira_resposta_em: "9" };
+    const { db } = fakeDb([{ hubspot_contact_id: "C1", marcado_em: "t", atual: novo, anterior: atual, negocios_anterior: cic }]);
+    const calls: { path: string; body: any }[] = [];
+    const call = async (path: string, body?: any) => {
+      calls.push({ path, body });
+      if (path.includes("associations")) return { results: [{ from: { id: "C1" }, to: [{ toObjectId: 10 }, { toObjectId: 11 }, { toObjectId: 12 }] }] } as never;
+      if (path.endsWith("deals/batch/read")) return { results: [
+        { id: "10", properties: { hs_is_closed_won: "false", hs_is_closed_lost: "false", link_do_chat_na_poli: "https://app.poli.digital/chat/u" } },
+        { id: "11", properties: { hs_is_closed_won: "false", hs_is_closed_lost: "false", link_do_chat_na_poli: "outro" } },
+        { id: "12", properties: { hs_is_closed_won: "false", hs_is_closed_lost: "true", link_do_chat_na_poli: "https://app.poli.digital/chat/u" } },
+      ] } as never;
+      return {} as never;
+    };
+    expect(await gravarCamposContato(db, { call })).toEqual({ contatos: 1, negocios: 1 });
+    expect(calls.find((c) => c.path === "/crm/v3/objects/contacts/batch/update")!.body.inputs)
+      .toEqual([{ id: "C1", properties: { link_do_chat_na_poli: NOVO } }]);
+    expect(calls.find((c) => c.path === "/crm/v3/objects/deals/batch/update")!.body.inputs)
+      .toEqual([{ id: "10", properties: { link_do_chat_na_poli: NOVO } }]);
   });
 
   it("nada mudou: não chama o HubSpot e só limpa o sujo", async () => {
