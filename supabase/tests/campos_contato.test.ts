@@ -37,7 +37,7 @@ describe("campos_contato", () => {
     const { c, poli } = await contato([["template", "2026-10-05T12:00:00Z", { template: "abertura" }], ["lead", "2026-10-05T13:30:00Z"], ["bot", "2026-10-05T13:31:00Z"]]);
     expect(await campos(c)).toMatchObject({
       poli_ultima_mensagem_em: ms("2026-10-05T13:31:00Z"), poli_direcao_ultima_mensagem: "ENVIADA", poli_aguardando_resposta: "false",
-      id_do_contato_na_poli: poli, link_do_chat_na_poli: `https://painel-ttv-backend.onrender.com/vendas/operacao-sdr?contato=${poli}`,
+      id_do_contato_na_poli: poli, link_do_chat_na_poli: `https://painel-ttv-backend.onrender.com/chat/${poli}`,
     });
   });
 
