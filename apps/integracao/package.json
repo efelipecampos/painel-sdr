@@ -22,7 +22,8 @@
     "backfill:contact-chat-links": "tsx scripts/backfillContactChatLinks.ts",
     "backfill:contact-chat-links-poli": "tsx scripts/backfillContactChatLinksFromPoli.ts",
     "backfill:supabase": "tsx scripts/backfillSupabaseFromHubspot.ts",
-    "daily-notes": "tsx scripts/runDailyNotes.ts"
+    "daily-notes": "tsx scripts/runDailyNotes.ts",
+    "reprocess:skipped": "tsx scripts/reprocessSkipped.ts"
   },
   "dependencies": {
     "better-sqlite3": "^11.3.0",
