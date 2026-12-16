@@ -34,6 +34,9 @@ const schema = z.object({
 
   HUBSPOT_PRIVATE_APP_TOKEN: z.string().min(1, "HUBSPOT_PRIVATE_APP_TOKEN é obrigatório"),
   HUBSPOT_PORTAL_ID: z.string().optional(),
+  // Pipeline de Leads da pré-venda ([New] Pipeline SDR). Mensagem sem atendente (fluxo/robô da Poli) só é
+  // registrada quando o contato tem um Lead aberto aqui.
+  HUBSPOT_SDR_LEAD_PIPELINE_ID: z.string().default("841793591"),
 
   // Quando true, faz a busca de contato no HubSpot (e o alerta do Google
   // Chat quando não encontra) normalmente, mas NÃO cria Communication nem

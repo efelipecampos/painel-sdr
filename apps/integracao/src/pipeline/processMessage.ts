@@ -6,6 +6,7 @@ import { createCommunication } from "../hubspot/communications.js";
 import { buildPoliChatLink, updatePoliContactProperties } from "../hubspot/contactProperties.js";
 import { fillMissingDealChatLinks, getOpenDealsForContact, writeCycleToDeals, type OpenDeal } from "../hubspot/deals.js";
 import { getOwnerIdByEmail } from "../hubspot/owners.js";
+import { hasOpenSdrLead } from "../hubspot/leads.js";
 import { sendLeadNotInHubSpotAlert } from "../alerts/googleChat.js";
 import { recordDryRunResult } from "../queue/store.js";
 import { isSupabaseConfigured } from "../supabase/client.js";
@@ -68,7 +69,11 @@ export async function processMessage(message: MessageEvent): Promise<ProcessResu
 
 async function handleMessage(message: MessageEvent): Promise<ProcessResult> {
   const role = getAttendantRole(message.attendantEmail);
-  if (!role && !isHubspotOnlyAttendant(message.attendantEmail)) {
+  // Sem atendente: fluxo/robô da Poli (abertura sdr_m1_inicio, cadência AUTO_*) e a resposta do lead a ele.
+  // Entra quando o contato tem Lead aberto no pipeline SDR (decisão do Felipe, 2026-12-16); fica sem dono e
+  // fora das métricas das SDRs (sem papel).
+  const semAtendente = !message.attendantEmail?.trim();
+  if (!role && !isHubspotOnlyAttendant(message.attendantEmail) && !semAtendente) {
     logger.debug({ attendantEmail: message.attendantEmail }, "Mensagem fora do time de pré-vendas, ignorada");
     return { outcome: "skipped_not_presales" };
   }
@@ -102,6 +107,10 @@ async function handleMessage(message: MessageEvent): Promise<ProcessResult> {
   }
 
   if (!contactId) {
+    if (semAtendente) {
+      logger.debug("Mensagem sem atendente de contato fora do HubSpot, ignorada");
+      return env.DRY_RUN ? { outcome: "dry_run", contactId: null } : { outcome: "skipped_not_presales" };
+    }
     if (!role) {
       // Gestor (POLI_HUBSPOT_ONLY_EMAILS): sem papel, sem espaço de alerta.
       logger.info({ leadPhone: message.leadPhone }, "Contato não encontrado no HubSpot, mensagem de fora da pré-venda não registrada");
@@ -110,6 +119,11 @@ async function handleMessage(message: MessageEvent): Promise<ProcessResult> {
     logger.info({ leadPhone: message.leadPhone, role }, "Contato não encontrado no HubSpot, enviando alerta");
     await sendLeadNotInHubSpotAlert(message, role);
     return env.DRY_RUN ? { outcome: "dry_run", contactId: null } : { outcome: "alerted_contact_not_found" };
+  }
+
+  if (semAtendente && !(await hasOpenSdrLead(contactId))) {
+    logger.debug({ contactId }, "Mensagem sem atendente de contato sem Lead aberto no pipeline SDR, ignorada");
+    return env.DRY_RUN ? { outcome: "dry_run", contactId: null } : { outcome: "skipped_not_presales" };
   }
 
   if (env.DRY_RUN) {
